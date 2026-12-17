@@ -29,6 +29,7 @@ const mockContext = {
   JSON: JSON,
   RegExp: RegExp,
   Utilities: {
+    getUuid: () => require('crypto').randomUUID(),
     formatDate: (date, tz, format) => {
       const d = new Date(date);
       const pad = (n) => String(n).padStart(2, '0');
@@ -293,6 +294,34 @@ runTest('Script Properties helper menyimpan dan membaca secara dinamis', () => {
   assert.strictEqual(mockContext.getGeminiApiKey(), 'test-gemini-key');
   assert.strictEqual(mockContext.getSpreadsheetId(), 'test-sheet-id');
   assert.strictEqual(mockContext.getWebAppUrl(), 'https://script.google.com/test');
+});
+
+// ============================================================================
+// UJI 11: Webhook hanya menerima request dengan secret yang benar (fail closed)
+// ============================================================================
+runTest('isAuthorizedWebhookRequest menolak request tanpa secret yang benar', () => {
+  delete mockProperties['WEBHOOK_SECRET'];
+  // Secret belum diatur -> semua ditolak
+  assert.strictEqual(mockContext.isAuthorizedWebhookRequest({ parameter: {} }), false);
+  assert.strictEqual(mockContext.isAuthorizedWebhookRequest({ parameter: { k: '' } }), false);
+
+  mockProperties['WEBHOOK_SECRET'] = 'rahasia-123';
+  assert.strictEqual(mockContext.isAuthorizedWebhookRequest({ parameter: { k: 'rahasia-123' } }), true);
+  assert.strictEqual(mockContext.isAuthorizedWebhookRequest({ parameter: { k: 'rahasia-124' } }), false);
+  assert.strictEqual(mockContext.isAuthorizedWebhookRequest({ parameter: {} }), false);
+  assert.strictEqual(mockContext.isAuthorizedWebhookRequest(undefined), false);
+});
+
+runTest('setWebhook membuat secret otomatis dan menempelkannya ke URL webhook', () => {
+  delete mockProperties['WEBHOOK_SECRET'];
+  mockProperties['WEBAPP_URL'] = 'https://script.google.com/macros/s/abc/exec';
+  const secret = mockContext.getOrCreateWebhookSecret();
+  assert.ok(/^[0-9a-f]{64}$/.test(secret));
+  assert.strictEqual(mockContext.getOrCreateWebhookSecret(), secret); // stabil
+  assert.strictEqual(
+    mockContext.buildWebhookUrl(secret),
+    'https://script.google.com/macros/s/abc/exec?k=' + secret
+  );
 });
 
 console.log('----------------------------------------------------');

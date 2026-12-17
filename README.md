@@ -96,6 +96,7 @@ Buka **Project Settings** > **Script Properties**, lalu tambahkan properti berik
 | GEMINI_API_KEY | Kunci akses API dari Google AI Studio | Opsional (Sangat disarankan) |
 | WEBAPP_URL | URL hasil deployment Web App (didapat pada Langkah 4) | Wajib |
 | SPREADSHEET_ID | ID unik spreadsheet (antara /d/ dan /edit pada URL sheet) | Wajib jika skrip dibuat standalone |
+| WEBHOOK_SECRET | Kunci rahasia webhook. Dibuat otomatis saat `setWebhook` dijalankan, jadi tidak perlu diisi manual | Otomatis |
 
 Catatan: Tersedia juga fungsi bantuan `setupScriptProperties()` di dalam `script.js` untuk mengisi properti di atas langsung melalui eksekusi kode.
 
@@ -110,6 +111,8 @@ Catatan: Tersedia juga fungsi bantuan `setupScriptProperties()` di dalam `script
 
 ### Langkah 5: Registrasi Webhook dan Pemicu Otomatis
 1. Pada menu fungsi di editor Apps Script, pilih fungsi `setWebhook` lalu jalankan (Run). Periksa log untuk memastikan balasan Telegram menyatakan status berhasil (`ok: true`).
+   - `setWebhook` membuat `WEBHOOK_SECRET` (jika belum ada) dan mendaftarkan URL `WEBAPP_URL?k=<secret>` ke Telegram. Web App **menolak semua request** yang tidak membawa secret ini, sehingga orang yang mengetahui URL Web App tidak bisa memalsukan pesan Telegram.
+   - **Wajib dijalankan ulang** setiap kali kamu memperbarui skrip dari versi lama, karena tanpa secret bot akan diam (semua update ditolak).
 2. Pilih fungsi `pasangTriggerBulanan` lalu jalankan (Run) agar rekapitulasi bulanan dikirim otomatis setiap tanggal 1 pagi.
 
 ---
