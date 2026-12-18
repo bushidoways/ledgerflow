@@ -39,6 +39,53 @@ function getWebAppUrl() {
   return (PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || '').trim();
 }
 
+/**
+ * Secret webhook: Telegram memanggil Web App dengan ?k=<WEBHOOK_SECRET>.
+ * Apps Script tidak bisa membaca header X-Telegram-Bot-Api-Secret-Token,
+ * jadi secret dipasang di query string URL webhook.
+ */
+function getWebhookSecret() {
+  return (PropertiesService.getScriptProperties().getProperty('WEBHOOK_SECRET') || '').trim();
+}
+
+/** Ambil secret yang ada, atau buat baru (64 karakter hex acak) dan simpan. */
+function getOrCreateWebhookSecret() {
+  let secret = getWebhookSecret();
+  if (!secret) {
+    secret = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    PropertiesService.getScriptProperties().setProperty('WEBHOOK_SECRET', secret);
+  }
+  return secret;
+}
+
+/** URL Web App lengkap dengan secret, untuk didaftarkan ke Telegram. */
+function buildWebhookUrl(secret) {
+  const base = getWebAppUrl();
+  if (!base || !secret) return '';
+  const sep = base.indexOf('?') === -1 ? '?' : '&';
+  return base + sep + 'k=' + encodeURIComponent(secret);
+}
+
+/** Bandingkan dua string dengan waktu konstan (hindari timing attack). */
+function safeEquals(a, b) {
+  a = String(a || '');
+  b = String(b || '');
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * True hanya jika request membawa ?k= yang cocok dengan WEBHOOK_SECRET.
+ * Fail closed: kalau WEBHOOK_SECRET belum diatur, semua request ditolak.
+ */
+function isAuthorizedWebhookRequest(e) {
+  const expected = getWebhookSecret();
+  const provided = e && e.parameter ? e.parameter.k : '';
+  return safeEquals(provided, expected);
+}
+
 // Model Gemini resmi yang didukung (fallback berurutan)
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 
@@ -71,6 +118,12 @@ function getSpreadsheet() {
  */
 function doPost(e) {
   try {
+    // Tolak request yang bukan dari webhook Telegram kita (tanpa secret yang benar).
+    if (!isAuthorizedWebhookRequest(e)) {
+      console.warn('doPost ditolak: secret webhook tidak valid atau WEBHOOK_SECRET belum diatur.');
+      return HtmlService.createHtmlOutput("OK");
+    }
+
     if (!e || !e.postData || !e.postData.contents) {
       return HtmlService.createHtmlOutput("OK");
     }
@@ -144,6 +197,9 @@ function doPost(e) {
 }
 
 function doGet(e) {
+  if (!isAuthorizedWebhookRequest(e)) {
+    return HtmlService.createHtmlOutput("OK");
+  }
   ensureWebhookCallbackEnabled(true);
   return HtmlService.createHtmlOutput(
     "<b>Dompet Palsu Bot v2.1:</b> Aktif & Callback Query (Tombol Inline) Siap! Mendukung Multi-Akun, Saldo Tercatat, Pemasukan, Pengeluaran, Transfer, Koreksi Saldo, Undo/Edit & AI! 🚀"
@@ -170,7 +226,7 @@ function ensureWebhookCallbackEnabled(forceCheck) {
     const data = JSON.parse(res.getContentText());
     if (!data || !data.ok || !data.result) return;
 
-    const currentUrl = data.result.url || getWebAppUrl();
+    const currentUrl = data.result.url || buildWebhookUrl(getWebhookSecret());
     const allowed = data.result.allowed_updates;
 
     // Jika callback_query belum terdaftar secara eksplisit di allowed_updates, perbarui otomatis
@@ -2803,12 +2859,13 @@ function resetDanPasangWebhook() {
     Logger.log('❌ WEBAPP_URL belum diatur di Script Properties!');
     return;
   }
+  const webhookUrl = buildWebhookUrl(getOrCreateWebhookSecret());
   const url = `https://api.telegram.org/bot${token}/setWebhook`;
   const response = UrlFetchApp.fetch(url, {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify({
-      url: targetUrl,
+      url: webhookUrl,
       allowed_updates: ['message', 'edited_message', 'callback_query'],
       drop_pending_updates: true
     }),
@@ -2826,7 +2883,8 @@ function setupScriptProperties() {
     BOT_TOKEN: '',       // Token bot Telegram dari @BotFather
     GEMINI_API_KEY: '',  // API Key Google Gemini dari Google AI Studio (opsional)
     SPREADSHEET_ID: '',  // Wajib HANYA jika script tidak terikat (standalone)
-    WEBAPP_URL: ''       // URL Deployment Web App setelah deploy
+    WEBAPP_URL: '',      // URL Deployment Web App setelah deploy
+    WEBHOOK_SECRET: ''   // Opsional: dibuat otomatis oleh setWebhook() kalau kosong
   };
 
   const toSet = {};
